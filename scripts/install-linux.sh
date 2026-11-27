@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs GoVault on Linux from a GitHub release.
 #
-#   curl -fsSL https://raw.githubusercontent.com/txchen/govault/v0.6.1/scripts/install-linux.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/ujjukumar/govault/v0.6.1.1/scripts/install-linux.sh | sh
 #
 # Arch-based systems get the pacman package, Debian-based systems the .deb,
 # and everything else the AppImage with a desktop entry and icon. Every
@@ -21,10 +21,10 @@
 #   --uninstall      remove GoVault installed by any of the methods above
 set -eu
 
-repo="txchen/govault"
+repo="ujjukumar/govault"
 slug="govault"
 app_id="dev.txchen.govault"
-release_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILRnNJkBBjIkZ5vb9gvNDW20LiRBLR4lLdgWAOEbbxdo"
+release_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMZAM5zrjOP5ataAsCGwyKmmkEh1pQKuMn+WVHmLMsr3"
 release_namespace="govault-release"
 
 version=""

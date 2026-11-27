@@ -1,6 +1,6 @@
 name: GoVault
 id: dev.txchen.govault
-version: 0.6.1
+version: 0.6.1.1
 
 icon:
   png: assets/Icon.png
@@ -35,8 +35,8 @@ windows:
   path: true
 
 release:
-  github: txchen/govault
+  github: ujjukumar/govault
 
 updates:
-  key: 6iugV37IcMOWY8WgrigDXu+OMdyasUYzUuTomJPWB2E=
+  key: FFiHdvjbbP4FGJJFxaKlMZ1P/PV1HxB6LuJUzoz114M=
   automatic: true

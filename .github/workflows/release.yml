@@ -1,0 +1,159 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (default: v<nsgo.yaml version>)'
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag (default: v<nsgo.yaml version>)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      ref: ${{ steps.meta.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        shell: bash
+        run: |
+          nsgo_ver="$(sed -n 's/^version:[[:space:]]*//p' cmd/govault/nsgo.yaml | head -n 1 | tr -d '\r')"
+          input_tag="${{ inputs.tag || '' }}"
+          if [ -n "$input_tag" ]; then
+            tag="$input_tag"
+            ref="$input_tag"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+            ref="${GITHUB_REF}"
+          else
+            tag="v${nsgo_ver}"
+            ref="${GITHUB_REF}"
+          fi
+          ver="${tag#v}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux
+            targets: linux_x64,linux_arm64
+          - os: windows-latest
+            name: windows
+            targets: windows_x64,windows_arm64
+          - os: macos-latest
+            name: macos
+            targets: macos_arm64,macos_x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install NSIS on Windows
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          choco install nsis -y
+          "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Build installers and appcasts
+        shell: bash
+        env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+        run: |
+          bash scripts/build-release.sh -target "${{ matrix.targets }}" -version "${{ needs.prepare.outputs.version }}" -installers
+
+      - name: Collect release assets
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          for f in dist/releases/*; do
+            [ -f "$f" ] || continue
+            base="$(basename "$f")"
+            [ "$base" = ".version" ] && continue
+            cp "$f" "release-assets/$base"
+          done
+          ls -la release-assets
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ matrix.name }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-assets-*
+          path: merged-assets
+          merge-multiple: true
+
+      - name: Generate and sign checksums
+        shell: bash
+        env:
+          GOVAULT_RELEASE_KEY: ${{ secrets.GOVAULT_RELEASE_KEY }}
+        run: |
+          cd merged-assets
+          rm -f checksums.txt checksums.txt.sig
+          for f in *; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              *.sha256|install.sh) continue ;;
+            esac
+            sha256sum "$f" >> checksums.txt
+          done
+          cd ..
+          if [ -n "${GOVAULT_RELEASE_KEY:-}" ]; then
+            keyfile="$(mktemp)"
+            trap 'rm -f "$keyfile"' EXIT
+            printf '%s\n' "$GOVAULT_RELEASE_KEY" > "$keyfile"
+            chmod 600 "$keyfile"
+            GOVAULT_RELEASE_KEY="$keyfile" bash scripts/sign-checksums.sh merged-assets/checksums.txt
+          fi
+
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ needs.prepare.outputs.tag }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" merged-assets/* --clobber
+          else
+            gh release create "$tag" merged-assets/* \
+              --title "GoVault ${tag}" \
+              --notes "Fork release of GoVault with PIN lock/unlock support and upstream sync." \
+              --generate-notes
+          fi

@@ -1,0 +1,101 @@
+name: Sync Upstream
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Create a new patch release even if upstream did not bump its version'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.sync.outputs.should_release }}
+      tag: ${{ steps.sync.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: master
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Configure git and mirror upstream branch
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/txchen/govault.git
+          git fetch upstream master --tags
+          git push origin refs/remotes/upstream/master:refs/heads/upstream
+
+      - name: Sync upstream and apply fork patches
+        id: sync
+        shell: bash
+        env:
+          FORCE_BUMP: ${{ inputs.create_release || false }}
+          SYNC_ENV_FILE: /tmp/sync-result.env
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          bash scripts/sync-upstream.sh
+          rc=$?
+          set -e
+
+          if [ "$rc" -eq 2 ]; then
+            conflicts="$(grep '^CONFLICTS=' /tmp/sync-result.env | cut -d= -f2-)"
+            {
+              printf 'Automatic sync from `txchen/govault` hit merge conflicts in:\n\n'
+              printf '`%s`\n\n' "$conflicts"
+              printf 'Run locally:\n```sh\ngit fetch upstream\ngit merge upstream/master\n# resolve conflicts, run: go test ./cmd/... ./internal/...\ngit push origin master\n```\n'
+            } > /tmp/issue-body.md
+            gh issue create \
+              --title "Upstream sync conflict ($(date -u +%Y-%m-%d))" \
+              --body-file /tmp/issue-body.md
+            exit 1
+          elif [ "$rc" -eq 3 ]; then
+            gh issue create \
+              --title "Upstream sync test failure ($(date -u +%Y-%m-%d))" \
+              --body "Automatic merge from \`txchen/govault\` succeeded cleanly, but \`go test ./cmd/... ./internal/...\` failed. Check the workflow logs and resolve locally before pushing."
+            exit 1
+          elif [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
+
+          # shellcheck disable=SC1090
+          . /tmp/sync-result.env
+          echo "synced=${SYNCED}" >> "$GITHUB_OUTPUT"
+          echo "version_bumped=${VERSION_BUMPED}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          if [ "$SYNCED" = "true" ]; then
+            git push origin master
+            if [ "$VERSION_BUMPED" = "true" ]; then
+              git tag -a "$TAG" -m "GoVault ${TAG}"
+              git push origin "$TAG"
+              echo "should_release=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: sync
+    if: needs.sync.outputs.should_release == 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.sync.outputs.tag }}
+    secrets: inherit

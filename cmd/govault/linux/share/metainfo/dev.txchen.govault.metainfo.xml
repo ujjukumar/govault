@@ -63,6 +63,11 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.6.1.1" date="2026-11-27">
+      <description>
+        <p>Fork release with PIN lock and unlock support.</p>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-11-24">
       <description>
         <p>GoVault is also built for Intel Macs.</p>
