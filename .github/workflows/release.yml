@@ -10,12 +10,42 @@ on:
         description: 'Release tag (default: v<nsgo.yaml version>)'
         required: false
         type: string
+      build_windows_arm64:
+        description: 'Also build Windows ARM64'
+        required: false
+        default: false
+        type: boolean
+      build_linux:
+        description: 'Also build Linux (x64 and arm64)'
+        required: false
+        default: false
+        type: boolean
+      build_macos:
+        description: 'Also build macOS (arm64 and x64)'
+        required: false
+        default: false
+        type: boolean
   workflow_call:
     inputs:
       tag:
         description: 'Release tag (default: v<nsgo.yaml version>)'
         required: false
         type: string
+      build_windows_arm64:
+        description: 'Also build Windows ARM64'
+        required: false
+        default: false
+        type: boolean
+      build_linux:
+        description: 'Also build Linux (x64 and arm64)'
+        required: false
+        default: false
+        type: boolean
+      build_macos:
+        description: 'Also build macOS (arm64 and x64)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -27,6 +57,7 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
       version: ${{ steps.meta.outputs.version }}
       ref: ${{ steps.meta.outputs.ref }}
+      matrix: ${{ steps.meta.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
       - id: meta
@@ -45,25 +76,32 @@ jobs:
             ref="${GITHUB_REF}"
           fi
           ver="${tag#v}"
+
+          win_targets="windows_x64"
+          if [ "${{ inputs.build_windows_arm64 || false }}" = "true" ]; then
+            win_targets="windows_x64,windows_arm64"
+          fi
+
+          matrix="[{\"os\":\"windows-latest\",\"name\":\"windows\",\"targets\":\"${win_targets}\"}"
+          if [ "${{ inputs.build_linux || false }}" = "true" ]; then
+            matrix="${matrix},{\"os\":\"ubuntu-latest\",\"name\":\"linux\",\"targets\":\"linux_x64,linux_arm64\"}"
+          fi
+          if [ "${{ inputs.build_macos || false }}" = "true" ]; then
+            matrix="${matrix},{\"os\":\"macos-latest\",\"name\":\"macos\",\"targets\":\"macos_arm64,macos_x64\"}"
+          fi
+          matrix="${matrix}]"
+
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "version=${ver}" >> "$GITHUB_OUTPUT"
           echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+          echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            name: linux
-            targets: linux_x64,linux_arm64
-          - os: windows-latest
-            name: windows
-            targets: windows_x64,windows_arm64
-          - os: macos-latest
-            name: macos
-            targets: macos_arm64,macos_x64
+        include: ${{ fromJson(needs.prepare.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
