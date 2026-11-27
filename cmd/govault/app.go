@@ -57,7 +57,8 @@ func NewDesktopShell(app *core.Scope, demoMode bool) *DesktopShell {
 	}
 
 	dataDir := ensureDataDir(app)
-	secrets := NewBiometricSecretStore(NewSecretStoreAdapter(app.Secrets()), newHardwareKeychain())
+	hw := newHardwareKeychain()
+	secrets := NewBiometricSecretStore(NewSecretStoreAdapter(app.Secrets()), hw)
 	clip := NewClipboardAdapter(app)
 	app.Effect(func() { secrets.SetPrompt(locales.For(app).KeychainPromptReason()) })
 
@@ -126,6 +127,9 @@ func NewDesktopShell(app *core.Scope, demoMode bool) *DesktopShell {
 
 	hooks := shell.platformHooks(secrets)
 	hooks.BiometricHardwareBound = secrets.HardwareBound
+	if available, ok := hw.(interface{ Available() bool }); ok {
+		hooks.HelloAvailable = available.Available()
+	}
 	hooks.DiscoverSnapshot = func(preferred string) *govaultui.AccountSnapshotMeta {
 		return DiscoverAccountSnapshot(dataDir, preferred)
 	}

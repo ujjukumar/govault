@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -21,9 +22,24 @@ import (
 const (
 	refreshTokenKeyPrefix = "refresh_token:"
 	userKeyPrefix         = "userkey:"
+	pinKeyPrefix          = "pin:"
 
 	twoFactorRememberPrefix = "twofactor_remember:"
 )
+
+const (
+	pinMinLength = 6
+	pinMaxLength = 64
+	pinSaltSize  = 16
+)
+
+type pinEnvelope struct {
+	Version int    `json:"version"`
+	Salt    string `json:"salt"`
+	Wrapped string `json:"wrapped"`
+}
+
+var pinKDF = crypto.KDFConfig{Type: crypto.KDFArgon2id, Iterations: 3, MemoryMB: 64, Parallelism: 2}
 
 type ServiceConfig struct {
 	Store             store.Store
@@ -548,6 +564,157 @@ func (s *Service) DisableBiometricUnlock(secrets store.SecretStore) error {
 	return secrets.Delete(userKeyPrefix + accountID)
 }
 
+func validatePIN(pin []byte) error {
+	if len(pin) < pinMinLength || len(pin) > pinMaxLength {
+		return ErrInvalidPIN
+	}
+	for _, b := range pin {
+		if b < '0' || b > '9' {
+			return ErrInvalidPIN
+		}
+	}
+	return nil
+}
+
+func (s *Service) currentAccountID() (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.accountID == "" {
+		return "", ErrLoggedOut
+	}
+	return s.accountID, nil
+}
+
+func (s *Service) EnablePINUnlock(secrets store.SecretStore, pin []byte) error {
+	if secrets == nil {
+		return ErrInvalidSecretStore
+	}
+	if err := validatePIN(pin); err != nil {
+		return err
+	}
+	s.mu.RLock()
+	if s.status != StatusUnlocked || s.userKey == nil {
+		s.mu.RUnlock()
+		return ErrLocked
+	}
+	accountID := s.accountID
+	gen := s.sessionGen
+	if accountID == "" {
+		s.mu.RUnlock()
+		return ErrLoggedOut
+	}
+	raw := s.userKey.Bytes()
+	s.mu.RUnlock()
+	defer crypto.ZeroBytes(raw[:])
+
+	salt := make([]byte, pinSaltSize)
+	if _, err := rand.Read(salt); err != nil {
+		return err
+	}
+	defer crypto.ZeroBytes(salt)
+	derived, err := crypto.DeriveKeyFromPassword(pin, base64.RawStdEncoding.EncodeToString(salt), pinKDF)
+	if err != nil {
+		return err
+	}
+	defer crypto.ZeroBytes(derived[:])
+	wrapped, err := crypto.Seal(derived, raw[:], []byte("govault-pin-v1:"+accountID))
+	if err != nil {
+		return err
+	}
+	envelope, err := json.Marshal(pinEnvelope{
+		Version: 1,
+		Salt:    base64.RawStdEncoding.EncodeToString(salt),
+		Wrapped: base64.RawStdEncoding.EncodeToString(wrapped),
+	})
+	crypto.ZeroBytes(wrapped)
+	if err != nil {
+		return err
+	}
+	// Serialize with logout so a PIN setup that races logout cannot recreate
+	// the account's secret after logout has deleted it.
+	s.secretMu.Lock()
+	defer s.secretMu.Unlock()
+	if s.attemptGen() != gen {
+		return ErrLocked
+	}
+	return secrets.Set(pinKeyPrefix+accountID, string(envelope))
+}
+
+func (s *Service) UnlockWithPIN(ctx context.Context, secrets store.SecretStore, pin []byte) error {
+	if secrets == nil {
+		return ErrInvalidSecretStore
+	}
+	gen := s.attemptFrom(ctx)
+	if s.Status() == StatusUnlocked {
+		return ErrLocked
+	}
+	if err := validatePIN(pin); err != nil {
+		return err
+	}
+	accountID, err := s.currentAccountID()
+	if err != nil {
+		return err
+	}
+	encoded, ok, err := secrets.Get(pinKeyPrefix + accountID)
+	if err != nil {
+		return err
+	}
+	if !ok || encoded == "" {
+		return ErrPINInvalid
+	}
+	var envelope pinEnvelope
+	if json.Unmarshal([]byte(encoded), &envelope) != nil || envelope.Version != 1 {
+		return ErrPINInvalid
+	}
+	salt, err := base64.RawStdEncoding.DecodeString(envelope.Salt)
+	if err != nil || len(salt) != pinSaltSize {
+		return ErrPINInvalid
+	}
+	defer crypto.ZeroBytes(salt)
+	wrapped, err := base64.RawStdEncoding.DecodeString(envelope.Wrapped)
+	if err != nil {
+		return ErrPINInvalid
+	}
+	defer crypto.ZeroBytes(wrapped)
+	derived, err := crypto.DeriveKeyFromPassword(pin, base64.RawStdEncoding.EncodeToString(salt), pinKDF)
+	if err != nil {
+		return err
+	}
+	defer crypto.ZeroBytes(derived[:])
+	plain, err := crypto.Open(derived, wrapped, []byte("govault-pin-v1:"+accountID))
+	if err != nil {
+		return ErrPINInvalid
+	}
+	defer crypto.ZeroBytes(plain)
+	userKey, err := crypto.SymmetricKeyFromBytes(plain)
+	if err != nil {
+		return ErrPINInvalid
+	}
+	defer userKey.Zero()
+	if err := s.unlock(ctx, userKey, gen); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *Service) DisablePINUnlock(secrets store.SecretStore) error {
+	if secrets == nil {
+		return ErrInvalidSecretStore
+	}
+	s.mu.RLock()
+	accountID, gen := s.accountID, s.sessionGen
+	s.mu.RUnlock()
+	if accountID == "" {
+		return ErrLoggedOut
+	}
+	s.secretMu.Lock()
+	defer s.secretMu.Unlock()
+	if s.attemptGen() != gen {
+		return ErrLocked
+	}
+	return secrets.Delete(pinKeyPrefix + accountID)
+}
+
 func (s *Service) Lock() {
 	s.mu.Lock()
 	s.endSessionLocked()
@@ -624,7 +791,7 @@ func (s *Service) logout(secrets store.SecretStore, gen *uint64) error {
 		if sec == nil {
 			continue
 		}
-		for _, key := range []string{refreshTokenKeyPrefix + accountID, userKeyPrefix + accountID, signInRecordPrefix + accountID} {
+		for _, key := range []string{refreshTokenKeyPrefix + accountID, userKeyPrefix + accountID, pinKeyPrefix + accountID, signInRecordPrefix + accountID} {
 			if err := sec.Delete(key); err != nil {
 				errs = append(errs, fmt.Errorf("state: delete %s: %w", strings.TrimSuffix(key, accountID), err))
 			}

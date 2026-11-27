@@ -16,13 +16,14 @@ func LockView(cx *core.Scope, m *AppModel) core.Node {
 		}
 	})
 	biometric := func() bool { return m.CanUseBiometric() && m.Prefs.Get().BiometricEnabled }
+	pin := func() bool { return m.CanUsePIN() }
 
 	passwordInput := func(trailing ...core.Node) core.Node {
 		return passwordField(cx, base.Input{
 			TestID:        "lock-password",
 			Ref:           &m.LockPasswordRef,
 			Placeholder:   locales.MasterPasswordPlaceholder(cx),
-			AutoFocus:     !biometric(),
+			AutoFocus:     !biometric() && !pin(),
 			NoAutoCorrect: true,
 			Value:         m.LockPassword.Get,
 			OnChange:      m.LockPassword.Set,
@@ -58,6 +59,28 @@ func LockView(cx *core.Scope, m *AppModel) core.Node {
 					Class:       "text-[11.5px] text-gv-fg3",
 					ContentFunc: func() string { return m.Prefs.Get().ServerURL },
 				},
+			},
+		},
+		core.Show{
+			When: pin,
+			Then: func(cx *core.Scope) core.Node {
+				return core.View{Class: "gap-4", Children: []core.Node{
+					formField(locales.PinLabel(cx), ui.Input{
+						TestID: "lock-pin", Ref: &m.LockPINRef, OnBlur: settleSecureInput, Placeholder: locales.PinPlaceholder(cx), Masked: true,
+						AutoFocus: !biometric(), NoAutoCorrect: true, Value: m.LockPIN.Get,
+						OnChange: m.LockPIN.Set, OnSubmit: func(string) { m.UnlockWithPIN() }, Disabled: m.LockBusy.Get,
+					}),
+					ui.Button{TestID: "lock-pin-submit", Text: locales.PinUnlock(cx), Variant: ui.ButtonPrimary,
+						Size: ui.SizeLarge, Busy: m.LockBusy.Get, Style: core.Style{Width: core.Pct(100)}, OnPress: m.UnlockWithPIN},
+					core.Text{Class: "text-[11.5px] text-gv-fg3 text-center", Content: locales.PinOrMasterPassword(cx)},
+				}}
+			},
+		},
+		core.Show{
+			When: func() bool { return m.PINEnabled.Get() && !m.CanUsePIN() },
+			Then: func(cx *core.Scope) core.Node {
+				return core.Text{TestID: "lock-pin-locked", Class: "text-[12px] text-gv-fg3 text-center",
+					Content: locales.PinTooManyAttempts(cx)}
 			},
 		},
 		core.Show{

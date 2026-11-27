@@ -23,9 +23,11 @@ type mockVaultService struct {
 	mu       sync.RWMutex
 	status   state.LockStatus
 	password string
-	ciphers  map[string]*state.Cipher
-	order    []string
-	folders  []state.Folder
+	// pinReject makes UnlockWithPIN fail as a wrong PIN does.
+	pinReject bool
+	ciphers   map[string]*state.Cipher
+	order     []string
+	folders   []state.Folder
 
 	twoFactorCode string
 	// twoFactorProvider is the method twoFactorCode is for, and
@@ -215,8 +217,19 @@ func (m *mockVaultService) UnlockWithUserKey(_ context.Context, _ *crypto.Symmet
 	return nil
 }
 
-func (m *mockVaultService) EnableBiometricUnlock(_ store.SecretStore) error  { return nil }
-func (m *mockVaultService) DisableBiometricUnlock(_ store.SecretStore) error { return nil }
+func (m *mockVaultService) EnableBiometricUnlock(_ store.SecretStore) error     { return nil }
+func (m *mockVaultService) DisableBiometricUnlock(_ store.SecretStore) error    { return nil }
+func (m *mockVaultService) EnablePINUnlock(_ store.SecretStore, _ []byte) error { return nil }
+func (m *mockVaultService) UnlockWithPIN(_ context.Context, _ store.SecretStore, _ []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.pinReject {
+		return state.ErrPINInvalid
+	}
+	m.status = state.StatusUnlocked
+	return nil
+}
+func (m *mockVaultService) DisablePINUnlock(_ store.SecretStore) error { return nil }
 
 func (m *mockVaultService) Lock() {
 	m.mu.Lock()

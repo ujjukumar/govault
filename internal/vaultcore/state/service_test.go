@@ -619,6 +619,15 @@ func TestService_LifecycleOfflineUnlockAndLogout(t *testing.T) {
 	if err := svc.EnableBiometricUnlock(secrets); err != nil {
 		t.Fatalf("EnableBiometricUnlock: %v", err)
 	}
+	if err := svc.EnablePINUnlock(secrets, []byte("123456")); err != nil {
+		t.Fatalf("EnablePINUnlock: %v", err)
+	}
+	if err := svc.EnablePINUnlock(secrets, []byte("12345x")); !errors.Is(err, ErrInvalidPIN) {
+		t.Fatalf("invalid PIN error = %v, want ErrInvalidPIN", err)
+	}
+	if _, ok, _ := secrets.Get("pin:acct-1"); !ok {
+		t.Fatal("PIN envelope was not stored")
+	}
 
 	svc.Lock()
 	if svc.Status() != StatusLocked {
@@ -654,6 +663,20 @@ func TestService_LifecycleOfflineUnlockAndLogout(t *testing.T) {
 	if err := svc.UnlockWithUserKey(ctx, uk); err != nil {
 		t.Fatalf("offline UnlockWithUserKey: %v", err)
 	}
+	svc.Lock()
+	if err := svc.UnlockWithPIN(ctx, secrets, []byte("123456")); err != nil {
+		t.Fatalf("offline UnlockWithPIN: %v", err)
+	}
+	svc.Lock()
+	if err := svc.UnlockWithPIN(ctx, secrets, []byte("000000")); !errors.Is(err, ErrPINInvalid) {
+		t.Fatalf("wrong PIN error = %v, want ErrPINInvalid", err)
+	}
+	if svc.Status() != StatusLocked {
+		t.Fatalf("wrong PIN changed status = %v", svc.Status())
+	}
+	if err := svc.UnlockWithPIN(ctx, secrets, []byte("123456")); err != nil {
+		t.Fatalf("second offline UnlockWithPIN: %v", err)
+	}
 	if svc.Status() != StatusUnlocked {
 		t.Fatalf("after UnlockWithUserKey status = %v", svc.Status())
 	}
@@ -672,6 +695,9 @@ func TestService_LifecycleOfflineUnlockAndLogout(t *testing.T) {
 	}
 	if _, ok, _ := secrets.Get("userkey:acct-1"); ok {
 		t.Fatalf("userkey not deleted on Logout")
+	}
+	if _, ok, _ := secrets.Get("pin:acct-1"); ok {
+		t.Fatalf("pin not deleted on Logout")
 	}
 }
 

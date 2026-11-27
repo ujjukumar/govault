@@ -1642,6 +1642,7 @@ var Parameters = map[string][]string{
 	"CommandLineToolOtherOnPath": {"path"},
 	"BiometricAppGated":          {"method"},
 	"PromptAutomaticallyDetail":  {"method"},
+	"PinIncorrect":               {"count"},
 	"ErrorServer":                {"status", "detail"},
 	"ErrorWithDetail":            {"detail"},
 	"DuplicateGroup":             {"site", "username", "count"},
@@ -1768,6 +1769,7 @@ type Translation struct {
 	CommandLineToolOtherOnPath func(path string) string
 	BiometricAppGated          func(method string) string
 	PromptAutomaticallyDetail  func(method string) string
+	PinIncorrect               func(count int) string
 	ErrorServer                func(status string, detail string) string
 	ErrorWithDetail            func(detail string) string
 	DuplicateGroup             func(site string, username string, count int) string
@@ -2295,6 +2297,27 @@ const (
 	textBiometricDetail
 	textBiometricHardware
 	textPromptAutomatically
+	textPinLabel
+	textPinDetail
+	textPinPlaceholder
+	textPinUnlock
+	textPinOrMasterPassword
+	textPinTooManyAttempts
+	textPinIncorrectGeneric
+	textPinInvalid
+	textPinMismatch
+	textPinStorageUnavailable
+	textPinEnabled
+	textPinEnabledDetail
+	textPinDisabled
+	textPinDisableFailed
+	textPinSetUp
+	textPinChange
+	textPinTurnOff
+	textPinDialogTitle
+	textPinDialogDescription
+	textPinConfirmPlaceholder
+	textPinSave
 	textOpenGoVault
 	textCheckForUpdatesMenu
 	textSyncNowMenu
@@ -2869,6 +2892,27 @@ var keyOfText = [numTexts]string{
 	"biometricDetail",
 	"biometricHardware",
 	"promptAutomatically",
+	"pinLabel",
+	"pinDetail",
+	"pinPlaceholder",
+	"pinUnlock",
+	"pinOrMasterPassword",
+	"pinTooManyAttempts",
+	"pinIncorrectGeneric",
+	"pinInvalid",
+	"pinMismatch",
+	"pinStorageUnavailable",
+	"pinEnabled",
+	"pinEnabledDetail",
+	"pinDisabled",
+	"pinDisableFailed",
+	"pinSetUp",
+	"pinChange",
+	"pinTurnOff",
+	"pinDialogTitle",
+	"pinDialogDescription",
+	"pinConfirmPlaceholder",
+	"pinSave",
 	"openGoVault",
 	"checkForUpdatesMenu",
 	"syncNowMenu",
@@ -3441,6 +3485,27 @@ var textsEn = i18n.NewTexts(""+
 	"Keeps a wrapped key in the system keychain for fast unlock."+
 	"Hardware-enforced: macOS releases the key only after Touch ID."+
 	"Prompt automatically"+
+	"GoVault PIN"+
+	"Use a separate PIN to unlock this vault on this device."+
+	"PIN"+
+	"Unlock with PIN"+
+	"You can also use your master password below."+
+	"Too many incorrect PINs. Unlock with your master password."+
+	"Incorrect PIN. Try again or use your master password."+
+	"Use a PIN between 6 and 64 digits."+
+	"The PINs do not match."+
+	"PIN storage is unavailable."+
+	"PIN turned on"+
+	"You can now unlock GoVault with your PIN."+
+	"PIN turned off"+
+	"Could not turn off PIN unlock"+
+	"Set up"+
+	"Change"+
+	"Turn off"+
+	"GoVault PIN"+
+	"Choose a 6–64 digit PIN used only to unlock this local vault."+
+	"Confirm PIN"+
+	"Save PIN"+
 	"Open GoVault"+
 	"Check for Updates…"+
 	"Sync Now"+
@@ -4010,6 +4075,27 @@ var textsEn = i18n.NewTexts(""+
 		59,
 		62,
 		20,
+		11,
+		55,
+		3,
+		15,
+		44,
+		58,
+		53,
+		34,
+		22,
+		27,
+		13,
+		41,
+		14,
+		29,
+		6,
+		6,
+		8,
+		11,
+		63,
+		11,
+		8,
 		12,
 		20,
 		8,
@@ -4582,6 +4668,27 @@ var textsDe = i18n.NewTexts(""+
 	"Speichert einen geschützten Schlüssel im System-Schlüsselbund zum schnellen Entsperren."+
 	"Hardware-Schutz: macOS gibt den Schlüssel erst nach Touch ID frei."+
 	"Automatisch abfragen"+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
 	"GoVault öffnen"+
 	"Nach Updates suchen…"+
 	"Jetzt synchronisieren"+
@@ -5151,6 +5258,27 @@ var textsDe = i18n.NewTexts(""+
 		90,
 		67,
 		20,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
 		15,
 		22,
 		21,
@@ -5723,6 +5851,27 @@ var textsEs = i18n.NewTexts(""+
 	"Guarda una clave envuelta en el llavero del sistema para desbloquear rápido."+
 	"Protección por hardware: macOS solo libera la clave tras Touch ID."+
 	"Solicitar automáticamente"+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
 	"Abrir GoVault"+
 	"Buscar actualizaciones…"+
 	"Sincronizar ahora"+
@@ -6292,6 +6441,27 @@ var textsEs = i18n.NewTexts(""+
 		77,
 		67,
 		26,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
 		13,
 		25,
 		17,
@@ -6864,6 +7034,27 @@ var textsFr = i18n.NewTexts(""+
 	"Conserve une clé chiffrée dans le trousseau système pour un déverrouillage rapide."+
 	"Protection matérielle : macOS ne libère la clé qu’après Touch ID."+
 	"Demander automatiquement"+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
 	"Ouvrir GoVault"+
 	"Rechercher des mises à jour…"+
 	"Synchroniser maintenant"+
@@ -7433,6 +7624,27 @@ var textsFr = i18n.NewTexts(""+
 		86,
 		71,
 		24,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
 		14,
 		31,
 		23,
@@ -8005,6 +8217,27 @@ var textsJa = i18n.NewTexts(""+
 	"すばやくロック解除できるよう、ラップされたキーをシステムキーチェーンに保存します。"+
 	"ハードウェアレベルの保護：macOS は Touch ID 認証後にのみキーを解放します。"+
 	"自動で認証を求める"+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
 	"GoVault を開く"+
 	"アップデートを確認…"+
 	"今すぐ同期"+
@@ -8574,6 +8807,27 @@ var textsJa = i18n.NewTexts(""+
 		123,
 		103,
 		27,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
 		17,
 		30,
 		15,
@@ -9146,6 +9400,27 @@ var textsKo = i18n.NewTexts(""+
 	"빠른 잠금 해제를 위해 래핑된 키를 시스템 키체인에 보관합니다."+
 	"하드웨어 수준 보호: macOS는 Touch ID 인증 후에만 키를 해제합니다."+
 	"자동으로 요청"+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
 	"GoVault 열기"+
 	"업데이트 확인…"+
 	"지금 동기화"+
@@ -9715,6 +9990,27 @@ var textsKo = i18n.NewTexts(""+
 		87,
 		86,
 		19,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
 		14,
 		22,
 		16,
@@ -10287,6 +10583,27 @@ var textsPtBR = i18n.NewTexts(""+
 	"Mantém uma chave protegida nas chaves do sistema para desbloqueio rápido."+
 	"Proteção por hardware: o macOS libera a chave somente após Touch ID."+
 	"Solicitar automaticamente"+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
 	"Abrir GoVault"+
 	"Verificar atualizações…"+
 	"Sincronizar agora"+
@@ -10856,6 +11173,27 @@ var textsPtBR = i18n.NewTexts(""+
 		75,
 		71,
 		25,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
 		13,
 		27,
 		17,
@@ -11428,6 +11766,27 @@ var textsRu = i18n.NewTexts(""+
 	"Хранит защищённый ключ в системной связке ключей для быстрой разблокировки."+
 	"Аппаратная защита: macOS выдаёт ключ только после проверки Touch ID."+
 	"Запрашивать автоматически"+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
 	"Открыть GoVault"+
 	"Проверить обновления…"+
 	"Синхронизировать"+
@@ -11997,6 +12356,27 @@ var textsRu = i18n.NewTexts(""+
 		140,
 		113,
 		49,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
 		22,
 		42,
 		32,
@@ -12569,6 +12949,27 @@ var textsZhHans = i18n.NewTexts(""+
 	"在系统钥匙串中保存封装密钥以实现快速解锁。"+
 	"硬件级保护：macOS 仅在通过 Touch ID 验证后释放密钥。"+
 	"自动提示"+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
 	"打开 GoVault"+
 	"检查更新…"+
 	"立即同步"+
@@ -13138,6 +13539,27 @@ var textsZhHans = i18n.NewTexts(""+
 		63,
 		70,
 		12,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
 		14,
 		15,
 		12,
@@ -13710,6 +14132,27 @@ var textsZhHant = i18n.NewTexts(""+
 	"在系統鑰匙圈中保存封裝金鑰以快速解鎖。"+
 	"硬體級保護：macOS 僅在通過 Touch ID 驗證後釋放金鑰。"+
 	"自動提示"+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
+	""+
 	"開啟 GoVault"+
 	"檢查更新…"+
 	"立即同步"+
@@ -14279,6 +14722,27 @@ var textsZhHant = i18n.NewTexts(""+
 		57,
 		70,
 		12,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
+		0,
 		14,
 		15,
 		12,
@@ -14711,6 +15175,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PromptAutomaticallyDetail != nil {
 		s.PromptAutomaticallyDetail = t.PromptAutomaticallyDetail
+	}
+	if t.PinIncorrect != nil {
+		s.PinIncorrect = t.PinIncorrect
 	}
 	if t.ErrorServer != nil {
 		s.ErrorServer = t.ErrorServer
@@ -26207,6 +26674,194 @@ func (msgs Messages) PromptAutomaticallyDetail(method string) string {
 		}
 	}
 }
+
+// PinLabel says "GoVault PIN"
+// in the language the app shows under cx.
+//
+// The PIN field's label on the lock screen and the PIN row's title in Security settings.
+func PinLabel(cx *core.Scope) string { return For(cx).PinLabel() }
+
+// PinLabel is the package's PinLabel in the language of msgs.
+func (msgs Messages) PinLabel() string { return msgs.text(textPinLabel) }
+
+// PinDetail says "Use a separate PIN to unlock this vault on this device."
+// in the language the app shows under cx.
+func PinDetail(cx *core.Scope) string { return For(cx).PinDetail() }
+
+// PinDetail is the package's PinDetail in the language of msgs.
+func (msgs Messages) PinDetail() string { return msgs.text(textPinDetail) }
+
+// PinPlaceholder says "PIN"
+// in the language the app shows under cx.
+//
+// The empty PIN field on the lock screen and in the PIN dialog.
+func PinPlaceholder(cx *core.Scope) string { return For(cx).PinPlaceholder() }
+
+// PinPlaceholder is the package's PinPlaceholder in the language of msgs.
+func (msgs Messages) PinPlaceholder() string { return msgs.text(textPinPlaceholder) }
+
+// PinUnlock says "Unlock with PIN"
+// in the language the app shows under cx.
+func PinUnlock(cx *core.Scope) string { return For(cx).PinUnlock() }
+
+// PinUnlock is the package's PinUnlock in the language of msgs.
+func (msgs Messages) PinUnlock() string { return msgs.text(textPinUnlock) }
+
+// PinOrMasterPassword says "You can also use your master password below."
+// in the language the app shows under cx.
+func PinOrMasterPassword(cx *core.Scope) string { return For(cx).PinOrMasterPassword() }
+
+// PinOrMasterPassword is the package's PinOrMasterPassword in the language of msgs.
+func (msgs Messages) PinOrMasterPassword() string { return msgs.text(textPinOrMasterPassword) }
+
+// PinTooManyAttempts says "Too many incorrect PINs. Unlock with your master password."
+// in the language the app shows under cx.
+func PinTooManyAttempts(cx *core.Scope) string { return For(cx).PinTooManyAttempts() }
+
+// PinTooManyAttempts is the package's PinTooManyAttempts in the language of msgs.
+func (msgs Messages) PinTooManyAttempts() string { return msgs.text(textPinTooManyAttempts) }
+
+// PinIncorrectGeneric says "Incorrect PIN. Try again or use your master password."
+// in the language the app shows under cx.
+func PinIncorrectGeneric(cx *core.Scope) string { return For(cx).PinIncorrectGeneric() }
+
+// PinIncorrectGeneric is the package's PinIncorrectGeneric in the language of msgs.
+func (msgs Messages) PinIncorrectGeneric() string { return msgs.text(textPinIncorrectGeneric) }
+
+// PinIncorrect says "{count, plural, one {Incorrect PIN. 1 attempt left.} other {Incorrect PIN. # attempts left.}}"
+// in the language the app shows under cx.
+//
+// Shown after a wrong PIN, with how many tries remain before only the master password works.
+func PinIncorrect(cx *core.Scope, count int) string { return For(cx).PinIncorrect(count) }
+
+// PinIncorrect is the package's PinIncorrect in the language of msgs.
+func (msgs Messages) PinIncorrect(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PinIncorrect(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PinIncorrect; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Incorrect PIN. 1 attempt left.")
+			default:
+				b.WriteString("Incorrect PIN. ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" attempts left.")
+			}
+			return b.String()
+		}
+	}
+}
+
+// PinInvalid says "Use a PIN between 6 and 64 digits."
+// in the language the app shows under cx.
+func PinInvalid(cx *core.Scope) string { return For(cx).PinInvalid() }
+
+// PinInvalid is the package's PinInvalid in the language of msgs.
+func (msgs Messages) PinInvalid() string { return msgs.text(textPinInvalid) }
+
+// PinMismatch says "The PINs do not match."
+// in the language the app shows under cx.
+func PinMismatch(cx *core.Scope) string { return For(cx).PinMismatch() }
+
+// PinMismatch is the package's PinMismatch in the language of msgs.
+func (msgs Messages) PinMismatch() string { return msgs.text(textPinMismatch) }
+
+// PinStorageUnavailable says "PIN storage is unavailable."
+// in the language the app shows under cx.
+func PinStorageUnavailable(cx *core.Scope) string { return For(cx).PinStorageUnavailable() }
+
+// PinStorageUnavailable is the package's PinStorageUnavailable in the language of msgs.
+func (msgs Messages) PinStorageUnavailable() string { return msgs.text(textPinStorageUnavailable) }
+
+// PinEnabled says "PIN turned on"
+// in the language the app shows under cx.
+func PinEnabled(cx *core.Scope) string { return For(cx).PinEnabled() }
+
+// PinEnabled is the package's PinEnabled in the language of msgs.
+func (msgs Messages) PinEnabled() string { return msgs.text(textPinEnabled) }
+
+// PinEnabledDetail says "You can now unlock GoVault with your PIN."
+// in the language the app shows under cx.
+func PinEnabledDetail(cx *core.Scope) string { return For(cx).PinEnabledDetail() }
+
+// PinEnabledDetail is the package's PinEnabledDetail in the language of msgs.
+func (msgs Messages) PinEnabledDetail() string { return msgs.text(textPinEnabledDetail) }
+
+// PinDisabled says "PIN turned off"
+// in the language the app shows under cx.
+func PinDisabled(cx *core.Scope) string { return For(cx).PinDisabled() }
+
+// PinDisabled is the package's PinDisabled in the language of msgs.
+func (msgs Messages) PinDisabled() string { return msgs.text(textPinDisabled) }
+
+// PinDisableFailed says "Could not turn off PIN unlock"
+// in the language the app shows under cx.
+func PinDisableFailed(cx *core.Scope) string { return For(cx).PinDisableFailed() }
+
+// PinDisableFailed is the package's PinDisableFailed in the language of msgs.
+func (msgs Messages) PinDisableFailed() string { return msgs.text(textPinDisableFailed) }
+
+// PinSetUp says "Set up"
+// in the language the app shows under cx.
+//
+// The button that starts setting a PIN.
+func PinSetUp(cx *core.Scope) string { return For(cx).PinSetUp() }
+
+// PinSetUp is the package's PinSetUp in the language of msgs.
+func (msgs Messages) PinSetUp() string { return msgs.text(textPinSetUp) }
+
+// PinChange says "Change"
+// in the language the app shows under cx.
+//
+// The button that replaces the current PIN.
+func PinChange(cx *core.Scope) string { return For(cx).PinChange() }
+
+// PinChange is the package's PinChange in the language of msgs.
+func (msgs Messages) PinChange() string { return msgs.text(textPinChange) }
+
+// PinTurnOff says "Turn off"
+// in the language the app shows under cx.
+//
+// The button that removes the PIN and its saved key.
+func PinTurnOff(cx *core.Scope) string { return For(cx).PinTurnOff() }
+
+// PinTurnOff is the package's PinTurnOff in the language of msgs.
+func (msgs Messages) PinTurnOff() string { return msgs.text(textPinTurnOff) }
+
+// PinDialogTitle says "GoVault PIN"
+// in the language the app shows under cx.
+func PinDialogTitle(cx *core.Scope) string { return For(cx).PinDialogTitle() }
+
+// PinDialogTitle is the package's PinDialogTitle in the language of msgs.
+func (msgs Messages) PinDialogTitle() string { return msgs.text(textPinDialogTitle) }
+
+// PinDialogDescription says "Choose a 6–64 digit PIN used only to unlock this local vault."
+// in the language the app shows under cx.
+func PinDialogDescription(cx *core.Scope) string { return For(cx).PinDialogDescription() }
+
+// PinDialogDescription is the package's PinDialogDescription in the language of msgs.
+func (msgs Messages) PinDialogDescription() string { return msgs.text(textPinDialogDescription) }
+
+// PinConfirmPlaceholder says "Confirm PIN"
+// in the language the app shows under cx.
+func PinConfirmPlaceholder(cx *core.Scope) string { return For(cx).PinConfirmPlaceholder() }
+
+// PinConfirmPlaceholder is the package's PinConfirmPlaceholder in the language of msgs.
+func (msgs Messages) PinConfirmPlaceholder() string { return msgs.text(textPinConfirmPlaceholder) }
+
+// PinSave says "Save PIN"
+// in the language the app shows under cx.
+func PinSave(cx *core.Scope) string { return For(cx).PinSave() }
+
+// PinSave is the package's PinSave in the language of msgs.
+func (msgs Messages) PinSave() string { return msgs.text(textPinSave) }
 
 // OpenGoVault says "Open GoVault"
 // in the language the app shows under cx.

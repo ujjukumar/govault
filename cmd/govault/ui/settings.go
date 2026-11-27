@@ -13,6 +13,7 @@ import (
 func SettingsView(cx *core.Scope, m *AppModel) core.Node {
 	m.RefreshBiometricAvailability()
 	m.RefreshBiometricProtection()
+	m.RefreshPINAvailability()
 	showBio := runtime.GOOS == "darwin" || m.CanUseBiometric()
 	canBio := core.NewMemo(cx, m.CanUseBiometric)
 	bioOn := core.NewMemo(cx, func() bool { return m.Prefs.Get().BiometricEnabled })
@@ -84,6 +85,19 @@ func SettingsView(cx *core.Scope, m *AppModel) core.Node {
 						if showBio {
 							rows = append(rows, biometricRows(cx, m, canBio.Get(), bioOn.Get())...)
 						}
+						rows = append(rows, settingsRow(
+							locales.PinLabel(cx),
+							locales.PinDetail(cx),
+							core.Dynamic(func(cx *core.Scope) core.Node {
+								if m.PINEnabled.Get() {
+									return core.View{Class: "flex-row gap-2", Children: []core.Node{
+										ui.Button{TestID: "settings-pin-change", Text: locales.PinChange(cx), Variant: ui.ButtonSecondary, OnPress: m.OpenPINDialog},
+										ui.Button{TestID: "settings-pin-disable", Text: locales.PinTurnOff(cx), Variant: ui.ButtonSecondary, OnPress: m.DisablePIN},
+									}}
+								}
+								return ui.Button{TestID: "settings-pin-enable", Text: locales.PinSetUp(cx), Variant: ui.ButtonSecondary, OnPress: m.OpenPINDialog}
+							}),
+						))
 						rows = append(rows, settingsRow(
 							locales.AutoLock(cx),
 							locales.AutoLockDetail(cx),

@@ -1051,6 +1051,43 @@ biometricAppGated: "App-gated: the key is in your login keychain and GoVault ask
 promptAutomatically: Prompt automatically
 promptAutomaticallyDetail: "Ask for {method} as soon as the locked window opens."
 
+# PIN unlock
+
+pinLabel:
+  message: GoVault PIN
+  description: The PIN field's label on the lock screen and the PIN row's title in Security settings.
+pinDetail: Use a separate PIN to unlock this vault on this device.
+pinPlaceholder:
+  message: PIN
+  description: The empty PIN field on the lock screen and in the PIN dialog.
+pinUnlock: Unlock with PIN
+pinOrMasterPassword: You can also use your master password below.
+pinTooManyAttempts: Too many incorrect PINs. Unlock with your master password.
+pinIncorrectGeneric: Incorrect PIN. Try again or use your master password.
+pinIncorrect:
+  message: "{count, plural, one {Incorrect PIN. 1 attempt left.} other {Incorrect PIN. # attempts left.}}"
+  description: Shown after a wrong PIN, with how many tries remain before only the master password works.
+pinInvalid: Use a PIN between 6 and 64 digits.
+pinMismatch: The PINs do not match.
+pinStorageUnavailable: PIN storage is unavailable.
+pinEnabled: PIN turned on
+pinEnabledDetail: You can now unlock GoVault with your PIN.
+pinDisabled: PIN turned off
+pinDisableFailed: Could not turn off PIN unlock
+pinSetUp:
+  message: Set up
+  description: The button that starts setting a PIN.
+pinChange:
+  message: Change
+  description: The button that replaces the current PIN.
+pinTurnOff:
+  message: Turn off
+  description: The button that removes the PIN and its saved key.
+pinDialogTitle: GoVault PIN
+pinDialogDescription: Choose a 6–64 digit PIN used only to unlock this local vault.
+pinConfirmPlaceholder: Confirm PIN
+pinSave: Save PIN
+
 # Menus
 
 openGoVault: Open GoVault

@@ -110,7 +110,11 @@ Follows the Bitwarden/Vaultwarden cryptographic specification (see [`vaultcore-s
      | Developer ID + `keychain-access-groups` entitlement, no profile | process killed by AMFI ("restricted entitlements") | — | — |
 
      The login Keychain round trip through the same bindings succeeds for both binaries. The hardware path therefore needs a build with an embedded provisioning profile that grants `keychain-access-groups` (for example a Mac App Store or profile-signed build). Current Developer ID releases use the app-gated login Keychain path, and the code switches to the hardware path automatically when the entitlement is present. Rerun the probe with `GOVAULT_KEYCHAIN_PROBE=1 go test -run Probe -v ./cmd/govault`, or build it with `go test -c` and sign it first.
-4. **Lock Triggers**:
+4. **Windows Hello and GoVault PIN**:
+    - On Windows, `cmd/govault/biokeychain_windows.go` uses CNG's Microsoft Platform Crypto Provider to create an account-scoped RSA-2048 key. The key is configured with Windows UI protection and the hardware implementation flag; decrypting the saved ciphertext invokes the Windows Hello prompt. GoVault does not add a second Hello attempt counter or fallback policy; Windows owns that policy.
+    - Hello availability is gated by the provider's hardware flag (a TPM proxy), and setup verifies both hardware binding and a protected read before enabling the setting. Machines without that capability keep the GoVault PIN path available.
+    - The PIN is 6–64 ASCII digits. Its envelope is stored in `SecretStore` under `pin:<accountID>`, using a random 16-byte salt, Argon2id (3 iterations, 64 MiB, 2 lanes), AES-GCM, and associated data `govault-pin-v1:<accountID>`. The PIN and master password are never stored. Three failed PIN attempts are persisted in UI preferences and then require the master password; this counter is not hardware-tamper-proof.
+5. **Lock Triggers**:
    - Manual lock (`Cmd+L` / menu bar), configurable idle timeout (default 15 minutes), and, on macOS, system sleep or screen lock (`NSWorkspaceWillSleepNotification` and `com.apple.screenIsLocked`, observed via `purego/objc`; on by default, toggle in Settings).
    - On lock: zero in-memory User Key, org keys and decrypted cipher structs, stop all UI timers, clear UI signals and release Secure Event Input.
 
@@ -118,8 +122,8 @@ Follows the Bitwarden/Vaultwarden cryptographic specification (see [`vaultcore-s
 
 1. **Local Storage (Zero SQLite, Zero Plaintext on Disk)**:
    - **Encrypted Vault Snapshot**: `cx.DataDir()/vault_<accountID>.enc.json` — stores the raw encrypted `/api/sync` response payload plus local metadata (`lastSyncAt`, `revisionDate`, `serverURL`, `email`, `kdfParams`). Written atomically via temp file + `fsync` + `os.Rename` with `0600` permissions.
-   - **Secrets (`cx.Secrets()`)**: OAuth `refresh_token` and (if Touch ID enabled) `user_key`.
-   - **Preferences (`cx.Storage()`)**: Non-sensitive UI settings via `core.NewPersisted`.
+   - **Secrets (`cx.Secrets()`)**: OAuth `refresh_token`, the account's protected `user_key` when biometric unlock is enabled, and the encrypted GoVault PIN envelope under `pin:<accountID>` when PIN unlock is enabled.
+   - **Preferences (`cx.Storage()`)**: Non-sensitive UI settings via `core.NewPersisted`; the PIN failed-attempt count is here only as a software-enforced lockout, not as hardware security.
    - **Favicon Cache**: icons from `<server>/icons/<domain>/icon.png`, stored in `cx.CacheDir()/icons/<domain>.png` plus a 256-entry memory LRU and a negative cache; fetched by 4 bounded workers. The "Show website icons" toggle disables all requests, and "Clear Icon Cache" removes them.
 2. **Sync Flow**:
    - On unlock: immediately decrypt local `vault_<accountID>.enc.json` so the UI is usable offline in `< 50 ms`.

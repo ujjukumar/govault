@@ -293,6 +293,9 @@ type VaultService interface {
 	UnlockWithUserKey(ctx context.Context, userKey *crypto.SymmetricKey) error // Used after Touch ID
 	EnableBiometricUnlock(secrets SecretStore) error
 	DisableBiometricUnlock(secrets SecretStore) error
+	EnablePINUnlock(secrets SecretStore, pin []byte) error
+	UnlockWithPIN(ctx context.Context, secrets SecretStore, pin []byte) error
+	DisablePINUnlock(secrets SecretStore) error
 	Lock() // Zeroes UserKey & all decrypted ciphers/folders immediately
 	Logout(ctx context.Context, secrets SecretStore) error
 

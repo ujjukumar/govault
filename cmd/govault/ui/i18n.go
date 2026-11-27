@@ -229,6 +229,10 @@ func errorText(cx *core.Scope, err error) string {
 		return locales.ErrorAttachmentTooLarge(cx)
 	case errors.Is(err, crypto.ErrInvalidMAC):
 		return locales.IncorrectMasterPassword(cx)
+	case errors.Is(err, state.ErrPINInvalid):
+		return locales.PinIncorrectGeneric(cx)
+	case errors.Is(err, state.ErrInvalidPIN):
+		return locales.PinInvalid(cx)
 	case errors.Is(err, state.ErrArchiveUnsupported):
 		return locales.ErrorArchiveUnsupported(cx)
 	case errors.Is(err, state.ErrPremiumRequired):

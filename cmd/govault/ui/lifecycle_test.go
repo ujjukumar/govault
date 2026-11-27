@@ -316,8 +316,53 @@ func TestSleepBetweenUnlockCommitAndTheUIStaysLocked(t *testing.T) {
 	if svc.Status() != state.StatusLocked || m.LockState.Get() == state.StatusUnlocked {
 		t.Fatalf("after a sleep during unlock: service %v, UI %v", svc.Status(), m.LockState.Get())
 	}
-	if m.LockPassword.Get() != "" {
-		t.Fatal("the master password field survived the sleep")
+	if m.LockPassword.Get() != "" || m.LockPIN.Get() != "" {
+		t.Fatal("an unlock field survived the sleep")
+	}
+}
+
+// memSecrets is an in-memory SecretStore for tests.
+type memSecrets map[string]string
+
+func (s memSecrets) Get(account string) (string, bool, error) {
+	v, ok := s[account]
+	return v, ok, nil
+}
+
+func (s memSecrets) Set(account, value string) error { s[account] = value; return nil }
+func (s memSecrets) Delete(account string) error     { delete(s, account); return nil }
+
+func TestPINStopsAfterThreeWrongAttempts(t *testing.T) {
+	svc := newMockVaultService(state.StatusLocked)
+	svc.pinReject = true
+	app, m, _ := startSecurityApp(t, svc, PlatformHooks{Secrets: memSecrets{}})
+	app.Post(func() {
+		m.UpdatePrefs(func(p UserPrefs) UserPrefs { p.AccountID = "acct-1"; return p })
+		m.PINEnabled.Set(true)
+	})
+	app.Settle()
+
+	for i := 1; i <= pinMaxAttempts; i++ {
+		app.Post(func() { m.LockPIN.Set("000000"); m.UnlockWithPIN() })
+		app.WaitUntil(2*time.Second, func() bool { return m.Prefs.Get().PINFailedAttempts == i })
+		app.Settle()
+	}
+
+	if m.CanUsePIN() {
+		t.Fatal("the lock screen still offers PIN unlock after the attempt limit")
+	}
+	if m.LockError.Get() == "" {
+		t.Fatal("no message after the attempt limit")
+	}
+
+	// The master password still unlocks, and gives the PIN its attempts back.
+	svc.mu.Lock()
+	svc.pinReject = false
+	svc.mu.Unlock()
+	app.Post(func() { m.LockPassword.Set("master-password"); m.UnlockWithPassword() })
+	app.WaitUntil(2*time.Second, func() bool { return m.LockState.Get() == state.StatusUnlocked })
+	if got := m.Prefs.Get().PINFailedAttempts; got != 0 {
+		t.Fatalf("PINFailedAttempts = %d after master-password unlock, want 0", got)
 	}
 }
 

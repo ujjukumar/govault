@@ -158,8 +158,17 @@ func (s *Service) UnlockWithUserKey(_ context.Context, _ *crypto.SymmetricKey) e
 	return nil
 }
 
-func (s *Service) EnableBiometricUnlock(store.SecretStore) error  { return nil }
-func (s *Service) DisableBiometricUnlock(store.SecretStore) error { return nil }
+func (s *Service) EnableBiometricUnlock(store.SecretStore) error   { return nil }
+func (s *Service) DisableBiometricUnlock(store.SecretStore) error  { return nil }
+func (s *Service) EnablePINUnlock(store.SecretStore, []byte) error { return nil }
+func (s *Service) UnlockWithPIN(_ context.Context, _ store.SecretStore, pin []byte) error {
+	if len(pin) == 0 {
+		return crypto.ErrInvalidMAC
+	}
+	s.setStatus(state.StatusUnlocked)
+	return nil
+}
+func (s *Service) DisablePINUnlock(store.SecretStore) error { return nil }
 
 func (s *Service) Lock() {
 	s.mu.Lock()

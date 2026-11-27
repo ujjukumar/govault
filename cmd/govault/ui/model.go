@@ -86,6 +86,9 @@ type UserPrefs struct {
 	MainWindow            *WindowState          `json:"mainWindow,omitempty"`
 	// ListSort orders the vault list; "" keeps the default order.
 	ListSort ListSort `json:"listSort,omitempty"`
+	// PINFailedAttempts counts wrong PINs since the last successful
+	// unlock, so the limit survives a restart.
+	PINFailedAttempts int `json:"pinFailedAttempts,omitempty"`
 }
 
 func DefaultUserPrefs() UserPrefs {
@@ -168,6 +171,10 @@ type PlatformHooks struct {
 	// BiometricHardwareBound reports whether the biometric key of an account is
 	// in a keychain that macOS releases only after its own Touch ID check.
 	BiometricHardwareBound func(accountID string) bool
+	// HelloAvailable reports whether Windows Hello can gate the saved user
+	// key on this device. Other systems report availability through the
+	// system biometric API instead.
+	HelloAvailable bool
 	// ChooseSavePath asks where to save a file without creating or changing
 	// it. done may run on any goroutine.
 	ChooseSavePath func(name string, done func(path string, ok bool, err error))
@@ -177,6 +184,8 @@ type PlatformHooks struct {
 }
 
 var ErrBiometricCancelled = errors.New("biometric authentication cancelled")
+
+var errWindowsHelloUnavailable = errors.New("windows hello is not available on this device")
 
 // SSHAgentHost runs the local ssh-agent socket that serves vault SSH keys.
 type SSHAgentHost interface {
@@ -426,11 +435,20 @@ type AppModel struct {
 	NewDevice *core.Signal[*NewDevicePrompt]
 
 	LockPassword    *core.Signal[string]
+	LockPIN         *core.Signal[string]
 	LockBusy        *core.Signal[bool]
 	LockError       *core.Signal[string]
 	LockShowPW      *core.Signal[bool]
 	LockAutoFired   bool
 	LockPasswordRef core.Ref
+	LockPINRef      core.Ref
+
+	PINDialog  *core.Signal[bool]
+	PINValue   *core.Signal[string]
+	PINConfirm *core.Signal[string]
+	PINError   *core.Signal[string]
+	PINBusy    *core.Signal[bool]
+	PINEnabled *core.Signal[bool]
 
 	SidebarFilter *core.Signal[state.SearchFilter]
 	SearchQuery   *core.Signal[string]
@@ -628,9 +646,16 @@ func NewAppModel(app *core.Scope, coreSvc state.VaultService, hooks PlatformHook
 		TwoFactorNotice:     core.NewSignal(app, ""),
 		NewDevice:           core.NewSignal[*NewDevicePrompt](app, nil),
 		LockPassword:        core.NewSignal(app, ""),
+		LockPIN:             core.NewSignal(app, ""),
 		LockBusy:            core.NewSignal(app, false),
 		LockError:           core.NewSignal(app, ""),
 		LockShowPW:          core.NewSignal(app, false),
+		PINDialog:           core.NewSignal(app, false),
+		PINValue:            core.NewSignal(app, ""),
+		PINConfirm:          core.NewSignal(app, ""),
+		PINError:            core.NewSignal(app, ""),
+		PINBusy:             core.NewSignal(app, false),
+		PINEnabled:          core.NewSignal(app, false),
 		SidebarFilter:       core.NewSignal(app, state.SearchFilter{Category: state.FilterAll}),
 		SearchQuery:         core.NewSignal(app, ""),
 		Folders:             core.NewSignalFunc(app, []state.Folder(nil), nil),
@@ -715,6 +740,7 @@ func NewAppModel(app *core.Scope, coreSvc state.VaultService, hooks PlatformHook
 	m.RegenerateSecret()
 
 	m.RefreshBiometricAvailability()
+	m.RefreshPINAvailability()
 
 	app.Effect(func() {
 		m.reconcileTOTPTicker()
@@ -852,6 +878,9 @@ func (m *AppModel) ShowToast(kind ui.ToastType, title, desc string) {
 }
 
 func (m *AppModel) CanUseBiometric() bool {
+	if runtime.GOOS == "windows" {
+		return m.Hooks.HelloAvailable
+	}
 	k := m.BiometricKind.Get()
 	return k == core.BiometricFingerprint || k == core.BiometricFace
 }
@@ -878,6 +907,33 @@ func (m *AppModel) RefreshBiometricAvailability() {
 	m.Scope.BiometricAvailability(func(kind core.BiometricKind) {
 		m.BiometricKind.Set(kind)
 	})
+}
+
+// pinMaxAttempts is how many wrong PINs the lock screen allows before it
+// asks for the master password.
+const pinMaxAttempts = 3
+
+// CanUsePIN reports whether the lock screen offers PIN unlock: a PIN is set
+// and the attempt limit has not been reached.
+func (m *AppModel) CanUsePIN() bool {
+	return m.PINEnabled.Get() && m.Prefs.Get().PINFailedAttempts < pinMaxAttempts
+}
+
+func (m *AppModel) RefreshPINAvailability() {
+	if m.Hooks.Secrets == nil || m.Prefs.Get().AccountID == "" {
+		m.PINEnabled.Set(false)
+		return
+	}
+	accountID := m.Prefs.Get().AccountID
+	go func() {
+		encoded, ok, err := m.Hooks.Secrets.Get("pin:" + accountID)
+		m.Scope.Post(func() {
+			if m.Prefs.Get().AccountID != accountID {
+				return
+			}
+			m.PINEnabled.Set(err == nil && ok && encoded != "")
+		})
+	}()
 }
 
 // RefreshBiometricProtection updates whether macOS itself enforces Touch ID
@@ -971,6 +1027,7 @@ func (m *AppModel) SyncAccountMetaFromSnapshot() {
 	if !meta.LastSyncAt.IsZero() {
 		m.LastSync.Set(meta.LastSyncAt)
 	}
+	m.RefreshPINAvailability()
 }
 
 type TwoFactorPrompt struct {
@@ -1370,6 +1427,48 @@ func (m *AppModel) finishLogin(serverURL, email string) {
 	m.ReleaseSecureInput()
 }
 
+func (m *AppModel) UnlockWithPIN() {
+	if m.LockBusy.Get() || m.Hooks.Secrets == nil {
+		return
+	}
+	pin := m.LockPIN.Get()
+	m.ReleaseSecureInput()
+	m.LockBusy.Set(true)
+	m.LockError.Set("")
+	pinBytes := []byte(pin)
+	gen := m.LockGeneration()
+	ctx := state.WithAuthAttempt(context.Background(), m.Core.AuthAttempt())
+	go func() {
+		defer crypto.ZeroBytes(pinBytes)
+		err := m.Core.UnlockWithPIN(ctx, m.Hooks.Secrets, pinBytes)
+		m.Scope.Post(func() {
+			if gen != m.LockGeneration() {
+				return
+			}
+			m.LockBusy.Set(false)
+			if err != nil {
+				if !errors.Is(err, state.ErrPINInvalid) {
+					m.LockError.Set(m.errorText(err))
+					m.LockPINRef.Focus()
+					return
+				}
+				attempts := m.Prefs.Get().PINFailedAttempts + 1
+				m.UpdatePrefs(func(p UserPrefs) UserPrefs { p.PINFailedAttempts = attempts; return p })
+				if attempts >= pinMaxAttempts {
+					m.LockPIN.Set("")
+					m.LockError.Set(locales.PinTooManyAttempts(m.Scope))
+					m.LockPasswordRef.Focus()
+					return
+				}
+				m.LockError.Set(locales.PinIncorrect(m.Scope, pinMaxAttempts-attempts))
+				m.LockPINRef.Focus()
+				return
+			}
+			m.finishUnlock()
+		})
+	}()
+}
+
 func (m *AppModel) UnlockWithPassword() {
 	if m.LockBusy.Get() {
 		return
@@ -1406,6 +1505,11 @@ func (m *AppModel) UnlockWithPassword() {
 
 func (m *AppModel) finishUnlock() {
 	m.LockPassword.Set("")
+	m.LockPIN.Set("")
+	// A successful unlock proves the owner, so the PIN gets its attempts back.
+	if m.Prefs.Get().PINFailedAttempts != 0 {
+		m.UpdatePrefs(func(p UserPrefs) UserPrefs { p.PINFailedAttempts = 0; return p })
+	}
 	m.LockAutoFired = false
 	m.LockState.Set(state.StatusUnlocked)
 	m.RefreshVaultData()
@@ -1417,7 +1521,97 @@ func (m *AppModel) finishUnlock() {
 func (m *AppModel) unlockFailed(msg string) {
 	m.LockBusy.Set(false)
 	m.LockError.Set(msg)
+	if m.CanUsePIN() {
+		m.LockPINRef.Focus()
+		return
+	}
 	m.LockPasswordRef.Focus()
+}
+
+func (m *AppModel) OpenPINDialog() {
+	if m.LockState.Get() != state.StatusUnlocked {
+		return
+	}
+	m.PINValue.Set("")
+	m.PINConfirm.Set("")
+	m.PINError.Set("")
+	m.PINDialog.Set(true)
+}
+
+func (m *AppModel) ClosePINDialog() {
+	m.PINDialog.Set(false)
+	m.PINValue.Set("")
+	m.PINConfirm.Set("")
+	m.PINError.Set("")
+}
+
+func (m *AppModel) SubmitPINDialog() {
+	if m.PINBusy.Get() || m.LockState.Get() != state.StatusUnlocked {
+		return
+	}
+	pin := m.PINValue.Get()
+	if len(pin) < 6 || len(pin) > 64 || strings.IndexFunc(pin, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
+		m.PINError.Set(locales.PinInvalid(m.Scope))
+		return
+	}
+	if pin != m.PINConfirm.Get() {
+		m.PINError.Set(locales.PinMismatch(m.Scope))
+		return
+	}
+	if m.Hooks.Secrets == nil {
+		m.PINError.Set(locales.PinStorageUnavailable(m.Scope))
+		return
+	}
+	m.PINBusy.Set(true)
+	m.PINError.Set("")
+	pinBytes := []byte(pin)
+	gen := m.LockGeneration()
+	accountID := m.Prefs.Get().AccountID
+	go func() {
+		defer crypto.ZeroBytes(pinBytes)
+		err := m.Core.EnablePINUnlock(m.Hooks.Secrets, pinBytes)
+		m.Scope.Post(func() {
+			if gen != m.LockGeneration() || accountID != m.Prefs.Get().AccountID {
+				m.PINBusy.Set(false)
+				return
+			}
+			m.PINBusy.Set(false)
+			if err != nil {
+				m.PINError.Set(m.errorText(err))
+				return
+			}
+			m.UpdatePrefs(func(p UserPrefs) UserPrefs { p.PINFailedAttempts = 0; return p })
+			m.RefreshPINAvailability()
+			m.ClosePINDialog()
+			m.PINEnabled.Set(true)
+			m.ShowToast(ui.ToastSuccess, locales.PinEnabled(m.Scope), locales.PinEnabledDetail(m.Scope))
+		})
+	}()
+}
+
+func (m *AppModel) DisablePIN() {
+	if m.Hooks.Secrets == nil || m.PINBusy.Get() || m.LockState.Get() != state.StatusUnlocked {
+		return
+	}
+	m.PINBusy.Set(true)
+	gen := m.LockGeneration()
+	accountID := m.Prefs.Get().AccountID
+	go func() {
+		err := m.Core.DisablePINUnlock(m.Hooks.Secrets)
+		m.Scope.Post(func() {
+			if gen != m.LockGeneration() || accountID != m.Prefs.Get().AccountID {
+				m.PINBusy.Set(false)
+				return
+			}
+			m.PINBusy.Set(false)
+			if err != nil {
+				m.ShowToast(ui.ToastError, locales.PinDisableFailed(m.Scope), m.errorText(err))
+				return
+			}
+			m.PINEnabled.Set(false)
+			m.ShowToast(ui.ToastInfo, locales.PinDisabled(m.Scope), "")
+		})
+	}()
 }
 
 func (m *AppModel) UnlockWithBiometric(cx *core.Scope) {
@@ -1515,6 +1709,11 @@ func (m *AppModel) ToggleBiometric(cx *core.Scope, enable bool) {
 		return
 	}
 
+	if runtime.GOOS == "windows" {
+		m.enableWindowsHello()
+		return
+	}
+
 	cx.AuthenticateBiometric(locales.BiometricEnableReason(m.Scope, m.BiometricLabel()), func(res core.BiometricResult) {
 		if res != core.BiometricSuccess {
 			return
@@ -1536,6 +1735,44 @@ func (m *AppModel) ToggleBiometric(cx *core.Scope, enable bool) {
 			})
 		}()
 	})
+}
+
+// enableWindowsHello saves the user key behind a TPM key. The key prompts for
+// Hello when it is used, so there is no separate gesture here; reading the
+// key back proves the saved copy really is gated before the app reports
+// success. A TPM-less machine is caught the same way and left with the
+// GoVault PIN as its quick unlock.
+func (m *AppModel) enableWindowsHello() {
+	secrets := m.Hooks.Secrets
+	accountID := m.Prefs.Get().AccountID
+	go func() {
+		err := m.Core.EnableBiometricUnlock(secrets)
+		if err == nil && m.Hooks.BiometricHardwareBound != nil && !m.Hooks.BiometricHardwareBound(accountID) {
+			_ = m.Core.DisableBiometricUnlock(secrets)
+			err = errWindowsHelloUnavailable
+		}
+		if err == nil {
+			if _, _, readErr := secrets.Get("userkey:" + accountID); readErr != nil {
+				_ = m.Core.DisableBiometricUnlock(secrets)
+				err = readErr
+			}
+		}
+		m.Scope.Post(func() {
+			if err != nil {
+				if errors.Is(err, ErrBiometricCancelled) {
+					return
+				}
+				m.ShowToast(ui.ToastError, locales.BiometricEnableFailed(m.Scope), m.errorText(err))
+				return
+			}
+			m.UpdatePrefs(func(p UserPrefs) UserPrefs {
+				p.BiometricEnabled = true
+				return p
+			})
+			m.RefreshBiometricProtection()
+			m.ShowToast(ui.ToastSuccess, locales.BiometricEnabled(m.Scope, m.BiometricLabel()), locales.BiometricEnabledDetail(m.Scope, m.BiometricLabel()))
+		})
+	}()
 }
 
 func (m *AppModel) Lock() {
@@ -1568,8 +1805,10 @@ func (m *AppModel) forgetAccount() {
 	m.UpdatePrefs(func(p UserPrefs) UserPrefs {
 		p.AccountID = ""
 		p.BiometricEnabled = false
+		p.PINFailedAttempts = 0
 		return p
 	})
+	m.PINEnabled.Set(false)
 	m.Route.Set(RouteVault)
 }
 
@@ -1579,6 +1818,8 @@ func (m *AppModel) clearUnlockedUI() {
 	m.FolderDialog.Set(FolderModal{})
 	m.FolderError.Set("")
 	m.FolderBusy.Set(false)
+	m.ClosePINDialog()
+	m.PINBusy.Set(false)
 	m.GenResult.Set("")
 	m.EditBusy.Set(false)
 	m.RepromptBusy.Set(false)
@@ -1649,6 +1890,7 @@ func (m *AppModel) clearAuthInputs() {
 	m.RepromptBusy.Set(false)
 	m.TwoFactorSending.Set(false)
 	m.LockPassword.Set("")
+	m.LockPIN.Set("")
 	m.LoginPassword.Set("")
 	m.RepromptPW.Set("")
 	m.TwoFactorCode.Set("")

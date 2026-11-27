@@ -26,6 +26,8 @@ var (
 	ErrFolderNotFound          = errors.New("state: folder not found")
 	ErrUnsupportedCipherFormat = errors.New("state: unsupported v2 sealed blob cipher format")
 	ErrInvalidSecretStore      = errors.New("state: secret store is required")
+	ErrInvalidPIN              = errors.New("state: PIN must be 6 to 64 digits")
+	ErrPINInvalid              = errors.New("state: PIN is incorrect or unavailable")
 	ErrReadOnlyCipher          = errors.New("state: item is read-only")
 	ErrOrganizationKeyMissing  = errors.New("state: organization key unavailable")
 	ErrAttachmentNotFound      = errors.New("state: attachment not found")
@@ -343,6 +345,9 @@ type VaultService interface {
 	UnlockWithUserKey(ctx context.Context, userKey *crypto.SymmetricKey) error
 	EnableBiometricUnlock(secrets store.SecretStore) error
 	DisableBiometricUnlock(secrets store.SecretStore) error
+	EnablePINUnlock(secrets store.SecretStore, pin []byte) error
+	UnlockWithPIN(ctx context.Context, secrets store.SecretStore, pin []byte) error
+	DisablePINUnlock(secrets store.SecretStore) error
 	Lock()
 	Logout(ctx context.Context, secrets store.SecretStore) error
 

@@ -52,6 +52,7 @@ func mainWindowContent(m *AppModel) core.Node {
 				}
 			}),
 			whenUnlocked(m, func(*core.Scope) core.Node { return repromptDialog(m) }),
+			whenUnlocked(m, func(*core.Scope) core.Node { return pinDialog(m) }),
 			whenUnlocked(m, func(cx *core.Scope) core.Node { return backupDialog(cx, m) }),
 			whenUnlocked(m, func(cx *core.Scope) core.Node { return bulkDialog(cx, m) }),
 			whenUnlocked(m, func(*core.Scope) core.Node { return folderDialog(m) }),
@@ -212,6 +213,31 @@ func repromptDialog(m *AppModel) core.Node {
 				Busy:    m.RepromptBusy.Get,
 				OnPress: m.SubmitReprompt,
 			},
+		},
+	}
+}
+
+func pinDialog(m *AppModel) core.Node {
+	return ui.Dialog{
+		TestID: "pin-dialog", Open: m.PINDialog.Get,
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				m.ClosePINDialog()
+			}
+		},
+		OnConfirm:   m.SubmitPINDialog,
+		Title:       locales.PinDialogTitle(m.Scope),
+		Description: locales.PinDialogDescription(m.Scope),
+		Children: []core.Node{
+			ui.Input{TestID: "pin-input", OnBlur: settleSecureInput, Placeholder: locales.PinPlaceholder(m.Scope), Masked: true, AutoFocus: true, NoAutoCorrect: true, Value: m.PINValue.Get, OnChange: m.PINValue.Set, OnSubmit: func(string) { m.SubmitPINDialog() }},
+			ui.Input{TestID: "pin-confirm", OnBlur: settleSecureInput, Placeholder: locales.PinConfirmPlaceholder(m.Scope), Masked: true, NoAutoCorrect: true, Value: m.PINConfirm.Get, OnChange: m.PINConfirm.Set, OnSubmit: func(string) { m.SubmitPINDialog() }},
+			core.Show{When: func() bool { return m.PINError.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+				return core.Text{TestID: "pin-error", Class: "text-[12px] text-gv-danger", ContentFunc: m.PINError.Get}
+			}},
+		},
+		Footer: []core.Node{
+			ui.Button{Text: locales.Cancel(m.Scope), Variant: ui.ButtonSecondary, OnPress: m.ClosePINDialog},
+			ui.Button{TestID: "pin-confirm-button", Text: locales.PinSave(m.Scope), Variant: ui.ButtonPrimary, Busy: m.PINBusy.Get, OnPress: m.SubmitPINDialog},
 		},
 	}
 }
